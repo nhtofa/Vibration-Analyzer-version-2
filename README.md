@@ -28,28 +28,25 @@ The `web/` application is offline-first and processes CSV/XLSX files locally. No
 
 ### Build the Android app
 
-Requirements: Node.js, Android SDK, and JDK 17. The checked-in project uses Capacitor 6.2.1 and compiles against Android SDK 35.
+Install Node.js 18 or newer, Android SDK 35 with Build Tools 34.0.0, and JDK 17. The Android wrapper uses Capacitor 6.2.4 and supports API 22 and newer.
 
 ```bash
 cd native
-npm install
+npm ci --ignore-scripts
 printf 'sdk.dir=/usr/lib/android-sdk\n' > android/local.properties
-npx cap sync android
 cd android
 ./gradlew assembleDebug
 ```
 
+Gradle copies the offline web app before every build. To refresh the assets independently, run `npm run sync` from `native/`. Use `npm run open` to open the Android project. Set `CAPACITOR_ANDROID_STUDIO_PATH` to the Android Studio executable if it is outside your command path.
+
 The debug APK is written to `native/android/app/build/outputs/apk/debug/app-debug.apk`.
 
-For a signed release build, keep the keystore outside the repository and pass its properties to Gradle:
+For a signed release build, keep the existing app signing keystore outside the repository. Provide `releaseStoreFile`, `releaseStorePassword`, `releaseKeyAlias`, and `releaseKeyPassword` as Gradle properties in a private credentials file or through the CI secret store. For example, Gradle reads `ORG_GRADLE_PROJECT_releaseStorePassword` from the build environment. Use the same signing identity as earlier releases so Android accepts the update.
 
 ```bash
 cd native/android
-./gradlew assembleRelease \
-  -PreleaseStoreFile=/absolute/path/vibration-analyzer-release.jks \
-  -PreleaseStorePassword='YOUR_STORE_PASSWORD' \
-  -PreleaseKeyAlias=vibration-analyzer \
-  -PreleaseKeyPassword='YOUR_KEY_PASSWORD'
+./gradlew assembleRelease
 ```
 
 Verify the signed artifact:
@@ -75,6 +72,7 @@ The launcher embeds `web/`, starts a loopback HTTP server, opens Microsoft Edge 
 
 ```bash
 node tests/web_app.test.js
+node tests/workbook.test.js
 node --check web/app.js
 go test ./...
 ```
@@ -83,4 +81,10 @@ The JavaScript test suite covers CSV parsing, sample-rate detection, statistics,
 
 ## Release artifacts
 
-The signed Android APK and Windows executable are published on the GitHub Releases page for this repository. The signing keystore is intentionally not committed or published; keep it safe if future Android updates must preserve the same signing identity.
+The offline bundle in `web/vendor/xlsx.full.min.js` is SheetJS CE 0.20.3. The regression test checks its SHA-256 and reads both XLS and XLSX formats. The native lockfile pins the official tarball and its integrity checksum. When updating, compare the bundle with `dist/xlsx.full.min.js` in that tarball and refresh the test digest. [Official SheetJS releases](https://cdn.sheetjs.com/)
+
+On Windows, run the signing helper on the completed release executable before publishing. It uses the Windows SDK SignTool, your existing trusted code-signing certificate in the current user's certificate store, and the HTTPS RFC 3161 timestamp service provided by your certificate authority. It verifies the publisher and timestamp, then prints the SHA-256 digest to publish with the release.
+
+```powershell
+.\tools\sign-windows.ps1 -Path .\dist\Vibration-Analyzer-v2-windows-amd64.exe -Thumbprint $env:SIGNING_CERT_THUMBPRINT -TimestampServer $env:RFC3161_TIMESTAMP_URL
+```
